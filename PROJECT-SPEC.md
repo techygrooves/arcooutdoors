@@ -4,7 +4,7 @@
 repository. Read it before writing any code. Update it whenever a decision,
 route, token, or verified fact changes.**
 
-Last updated: 2026-12-07 (pass 23 — 22 new project photographs; Live-Photo caveat in §11.3)
+Last updated: 2026-12-07 (pass 23 — 22 new project photographs; .htaccess and §19 deployment)
 
 ---
 
@@ -3136,3 +3136,61 @@ Additionally, for anything touching `/projects/`:
 - [ ] Filter chips are `<button>`s, exactly one `aria-pressed="true"` at a time,
       operable by keyboard, and the live region is empty until a filter is used
 - [ ] `/projects/` and `/gallery/` have not converged (§8.2)
+
+## 19. DEPLOYMENT
+
+### 19.1 Why `.htaccess` exists
+
+Hostinger's Git deployment copies the **whole repository** into the web root.
+It offers no way to say "deploy only these folders", so connecting the
+repository publishes `PROJECT-SPEC.md`, `FINAL-AUDIT.md`, `REDIRECTS.md`,
+`tools/` and `.git/` at the domain alongside the site.
+
+None of that is a secret — the repository is public, so the same files are
+already readable on GitHub. The problem is different: served from
+`www.arcooutdoors.com` they are indexable, and `robots.txt` deliberately
+carries a blanket `Allow: /` with no `Disallow` rules, because blocking
+`/assets/` would stop search engines rendering pages as visitors see them
+(§14 of robots.txt's own comment). Internal build notes ranking under the
+client's domain is an SEO and credibility problem, not a security one. And
+`robots.txt` is a request to crawlers, not access control.
+
+So the exclusion lives in `.htaccess`, enforced by the server:
+
+- `mod_rewrite` refuses `^(?:\.git|\.github|tools)(?:/|$)` and `\.(?:md|py|sh)$`
+  with `[F,L]`. Rewrite rules come first because they can refuse a whole
+  directory; `<FilesMatch>` cannot.
+- A `<FilesMatch>` block repeats the file-extension denial as a fallback, in
+  both Apache 2.4 (`Require all denied`) and 2.2 (`Order allow,deny`) syntax.
+
+Verified against the tree: 11 files denied — the 3 `.md` and the 8 in `tools/`
+— and all 229 site files still served.
+
+`ErrorDocument 404 /404.html` is in the same file. `404.html` had been in the
+repository since pass 1 and was never actually reachable: without that line the
+host answers an unknown URL with its own generic error page. The absolute path
+assumes the site is installed at the domain root, which is where it deploys.
+
+GitHub Pages ignores `.htaccess`, so the `/arcooutdoors/` preview build is
+unaffected (§8.6).
+
+### 19.2 Git deployment does not purge the cache
+
+LiteSpeed still serves the previous copy of a changed file after a deploy. That
+is the whole mechanism behind the pass-22 bug (§16.6) — new HTML against a
+cached old stylesheet. Content-hash cache busting makes CSS and JS immune,
+because a changed file is requested under a new `?v=` URL, but **HTML itself
+has no hash**, so a purge is still required after every deploy.
+
+### 19.3 Order of operations
+
+1. Merge to `main` first. Hostinger deploys a branch, so anything unmerged does
+   not ship — and shipping `main` while a fix sits on a feature branch is how
+   the pass-22 stale-CSS bug reached the live site.
+2. Deploy.
+3. Purge the LiteSpeed cache.
+4. Run `python3 tools/check-project-images.py` from a machine with normal
+   internet access. The sandbox these pages are built in blocks
+   `ik.imagekit.io`, so no ImageKit URL has ever been exercised here, and a
+   mistyped photograph file name is invisible to `check-links.py` — it is not a
+   local path (§11.3).
