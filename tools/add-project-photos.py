@@ -50,11 +50,27 @@ def main():
         print("\nAdd more:  python3 tools/add-project-photos.py IMG_0501.JPEG ...")
         return 0
 
-    # accept bare names or whole ImageKit URLs pasted from the dashboard
+    # Accept anything a person can realistically paste: bare names, whole
+    # ImageKit URLs with or without transformations, several per line, comma or
+    # space separated, quoted, or a file of them (- for stdin). Copying 36 URLs
+    # out of a dashboard produces messy input and it should still just work.
+    args = [a for a in sys.argv[1:] if a != "--list"]
+    blob = []
+    for a in args:
+        if a == "-":
+            blob.append(sys.stdin.read())
+        elif (ROOT / a).is_file() or pathlib.Path(a).is_file():
+            blob.append(pathlib.Path(a).read_text(encoding="utf-8"))
+        else:
+            blob.append(a)
+    tokens = re.split(r'[\s,;]+', " ".join(blob))
+
     wanted = []
-    for raw in sys.argv[1:]:
-        name = raw.strip().rsplit("/", 1)[-1].split("?")[0]
-        if not name:
+    for raw in tokens:
+        # strip quotes, brackets and stray punctuation left by a copy-paste
+        name = raw.strip().strip('\'"<>()[]|').rsplit("/", 1)[-1].split("?")[0]
+        name = name.strip().strip('.,;')
+        if not name or "." not in name:
             continue
         if name in have or name in wanted:
             print("  already on the page, skipping: %s" % name)
