@@ -4,7 +4,7 @@
 repository. Read it before writing any code. Update it whenever a decision,
 route, token, or verified fact changes.**
 
-Last updated: 2026-10-28 (pass 21 — the client's real logo replaces the placeholder mark)
+Last updated: 2026-12-07 (pass 23 — 22 new project photographs; Live-Photo caveat in §11.3)
 
 ---
 
@@ -194,6 +194,10 @@ the tooling must not become a repository dependency.
   tools/sync-partials.py        ← inserts partials + relativises paths
   tools/check-links.py          ← resolves every link/asset against the disk
   tools/audit-seo.py            ← metadata, headings, JSON-LD, sitemap (§8.7)
+  tools/stamp-assets.py         ← content-hash ?v= on CSS/JS links (§16.6)
+  tools/add-project-photos.py   ← appends tiles to /projects/ (§11.3)
+  tools/check-project-images.py ← proves every ImageKit URL resolves (§11.3)
+  tools/make-brand-assets.py    ← regenerates the logo assets (§9.15)
   tools/make-og-cards.py        ← regenerates the share cards (build-time only)
   REDIRECTS.md                  ← 301 map; deliberately empty, see the file
   .nojekyll                     ← stops GitHub Pages running Jekyll
@@ -1107,6 +1111,54 @@ already built and styled. Render the cards, then — and only then — add the
 `Review` nodes and an `aggregateRating` computed from exactly the reviews shown.
 Remove §12 items 1 and 2 by resolving the homepage section at the same time, so
 the two pages cannot disagree.
+
+### 11.3 Adding photographs to /projects/
+
+**The project photographs are not in this repository and not on the web host.**
+They live in the client's ImageKit library under `arco_outdoors`, and ImageKit
+resizes and compresses each one per request — `tr:w-800,q-80,f-auto` for the
+grid tile, `tr:w-1600,q-85,f-auto` for the lightbox. That is what lets the page
+carry dozens of photographs without serving dozens of multi-megabyte phone
+JPEGs, and it is why "upload the pictures to the web host" is not the workflow
+here. A raw phone photograph dropped into `assets/images/` would be 3–5 MB and
+would be served at that size to a phone.
+
+To add some:
+
+1. Upload to ImageKit, into the same `arco_outdoors` folder.
+2. `python3 tools/add-project-photos.py IMG_0501.JPEG IMG_0502.JPEG` — bare file
+   names or whole pasted ImageKit URLs both work, and duplicates are skipped.
+3. Re-stamp and verify, then upload `projects/index.html` to the host and purge
+   its cache (§16.6).
+
+The script renumbers `aria-label="Open project photograph N of TOTAL"` across
+every tile, which is the part that is easy to get wrong by hand: the total moves
+whenever the count does, so adding one photograph edits all of them. Load More
+and the counter need no changes — `main.js` reads the tile count from the DOM,
+and `data-step` is how many appear per press.
+
+New tiles get `loading="lazy"`; only the first row should ever carry
+`fetchpriority="high"`.
+
+**Only still images go in the gallery.** An iPhone set to Live Photos stores
+each shot as a still *plus* a 2–3 second `.MOV`, and both halves upload to
+ImageKit, so a library that looks like 36 items may hold only ~18 photographs.
+A `.MOV` in an `<img>` tag is a broken image, not a video player — the script
+takes whatever name it is given, so screen the list before running it. Give the
+`.JPEG` (or `.jpg`/`.png`) half only, and ignore any `.MOV` of the same base
+name. Extensions are case-sensitive in the ImageKit path: `IMG_2194.JPEG` and
+`IMG_2194.jpeg` are different URLs, and ImageKit's media library shows the
+*format* ("JPG") in the metadata line, not the extension — read the extension
+off the file name itself.
+
+Also do not transcribe a long UUID file name by eye. ImageKit truncates them in
+the grid; use its copy-URL control, or open the file and copy the name. A
+mistyped character is a tile that 404s silently on the live site, and
+`check-links.py` cannot see it because the URL is not a local path.
+
+`tools/check-project-images.py` confirms every ImageKit URL on the page actually
+resolves. Run it from a machine with normal internet access — the sandbox these
+pages are built in blocks `ik.imagekit.io`, so the URLs cannot be exercised here.
 
 ## 12. OPEN ITEMS — unverified content
 
@@ -2578,6 +2630,41 @@ marks present as images with non-zero natural width, `alt=""` and
 no 4xx beyond the ImageKit host the sandbox proxy blocks. No horizontal overflow
 at 360 or 390.
 
+### 13.25 Pass 22 — a stale-CSS bug on the live host, and the fix for it
+
+**Reported:** after pass 21 went up, the logo on the live site was squashed
+inside the old gold disc. **Nothing was wrong with the code.**
+
+The host served the **new HTML** with a **cached copy of the old
+`style.css`**, so the previous `.brand__mark` rules were still applied to the
+new `<img>`: `border-radius: 50%` clipped the wreath, the gold radial gradient
+put a disc behind it, and a 52×52 box squashed a 63×52 emblem. Injecting the old
+rules over the current markup locally reproduced the reported screenshot
+exactly, which is what confirmed the diagnosis rather than guessing at it.
+
+**Local testing could never have caught this.** Nothing local is cached, so the
+broken pairing does not exist on `localhost`. It only appears on a host that
+caches CSS independently of HTML — every CDN, and LiteSpeed here.
+
+**Fix: `tools/stamp-assets.py`** stamps `?v=<content hash>` on every stylesheet
+and script link, so new HTML can never ask for a URL a cache might answer with
+old bytes. A hash rather than a hand-bumped number, because a number depends on
+someone remembering and this failure is silent — the page still loads, it just
+looks subtly wrong. `--check` joins the pre-commit guards.
+
+**`check-links.py` had a real gap** that this exposed: it resolved the raw URL
+against disk, so any `?query` would have been reported as a missing file. It now
+strips the query first.
+
+**What the fix does not do:** it cannot clean a cache that is already holding
+old bytes. The immediate remedy on the live site is a cache purge; the stamp
+prevents the next occurrence.
+
+**Verified.** Four guards exit 0. All 38 pages load the stamped CSS and compute
+the *new* brand rules (`border-radius: 0`, 63px wide) — the exact property the
+stale sheet got wrong — with no 4xx beyond the ImageKit host the sandbox blocks.
+Stamping is idempotent.
+
 ## 14. FORMS
 
 Three forms, one controller (`initForms` over `form[data-arco-form]` in
@@ -2822,6 +2909,42 @@ pixels, because `.reveal` transitions were still running when the shot was
 taken. Any visual regression check on this site must set `reduced_motion` **and**
 inject `*{transition:none!important;animation:none!important}` before capturing.
 
+### 16.6 Cache-busting, and the bug that forced it
+
+**Every stylesheet and script link carries `?v=<content hash>`**, stamped by
+`tools/stamp-assets.py`. Run it whenever `assets/css/*.css` or
+`assets/js/*.js` changes; `--check` is a pre-commit guard beside the other
+three.
+
+**What went wrong.** After pass 21 shipped the real logo, the live site showed
+the new emblem squashed inside the old gold disc. Nothing was wrong with the
+code. The host had served the **new HTML** alongside a **cached copy of the old
+`style.css`**, so the previous `.brand__mark` rules — `border-radius: 50%`, a
+gold radial-gradient ground, a 1.5px ring and a 52×52 box — were still being
+applied to the new `<img>`, squashing a 63×52 emblem into a square and clipping
+the wreath. It reproduced exactly when the old rules were injected over the new
+markup locally.
+
+**Why it could not be caught in testing.** Nothing local is cached. The broken
+pairing only exists on a host that caches CSS independently of HTML, which is
+every CDN and, here, LiteSpeed. A visual check on `localhost` will pass forever
+while production is wrong.
+
+**Why a content hash rather than a version number.** A hand-bumped number only
+works if somebody remembers to bump it, and the failure it prevents is silent —
+the page still loads, it just looks subtly wrong, so nothing alerts anyone. A
+hash of the file's own bytes cannot be forgotten: change the CSS and the URL
+changes with it; change nothing and the URL is stable, so the cache still does
+its job.
+
+`check-links.py` strips `?query` before resolving a URL to disk — it is part of
+what the browser requests, not part of the path.
+
+**This does not fix a cache that is already poisoned.** After deploying a CSS
+change, purge the host's cache (on LiteSpeed: *Purge All*). The stamp prevents
+the next occurrence; it cannot reach into a cache that is already holding old
+bytes against a URL the new HTML no longer requests.
+
 ## 17. WHY THE ORIGINAL index.html WAS 4.7 MB
 
 It was not a hand-written page. It was a **Claude Design canvas (`.dc.html`)
@@ -2881,6 +3004,8 @@ repository root is enough to serve it.
 - [ ] `python3 tools/sync-partials.py --check` exits 0
 - [ ] `python3 tools/check-links.py` exits 0
 - [ ] `python3 tools/audit-seo.py` exits 0 (metadata, headings, JSON-LD, sitemap)
+- [ ] `python3 tools/stamp-assets.py --check` exits 0 — CSS/JS changes MUST be
+      restamped, or a caching host will serve new HTML with old CSS (§16.6)
 - [ ] No third-party request of any kind (§16.1) — check the network panel, not the markup
 - [ ] Any new decorative texture is judged on its *composite* at its real opacity (§16.2)
 - [ ] Contrast measured from rendered pixels wherever text sits over a photograph (§15)
