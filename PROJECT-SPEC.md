@@ -196,6 +196,8 @@ the tooling must not become a repository dependency.
   tools/audit-seo.py            ← metadata, headings, JSON-LD, sitemap (§8.7)
   tools/stamp-assets.py         ← content-hash ?v= on CSS/JS links (§16.6)
   tools/add-project-photos.py   ← appends tiles to /projects/ (§11.3)
+  tools/check-project-images.py ← proves every ImageKit URL resolves (§11.3)
+  tools/make-brand-assets.py    ← regenerates the logo assets (§9.15)
   tools/make-og-cards.py        ← regenerates the share cards (build-time only)
   REDIRECTS.md                  ← 301 map; deliberately empty, see the file
   .nojekyll                     ← stops GitHub Pages running Jekyll
