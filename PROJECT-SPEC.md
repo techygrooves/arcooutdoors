@@ -195,6 +195,7 @@ the tooling must not become a repository dependency.
   tools/check-links.py          ← resolves every link/asset against the disk
   tools/audit-seo.py            ← metadata, headings, JSON-LD, sitemap (§8.7)
   tools/stamp-assets.py         ← content-hash ?v= on CSS/JS links (§16.6)
+  tools/add-project-photos.py   ← appends tiles to /projects/ (§11.3)
   tools/make-og-cards.py        ← regenerates the share cards (build-time only)
   REDIRECTS.md                  ← 301 map; deliberately empty, see the file
   .nojekyll                     ← stops GitHub Pages running Jekyll
@@ -1108,6 +1109,38 @@ already built and styled. Render the cards, then — and only then — add the
 `Review` nodes and an `aggregateRating` computed from exactly the reviews shown.
 Remove §12 items 1 and 2 by resolving the homepage section at the same time, so
 the two pages cannot disagree.
+
+### 11.3 Adding photographs to /projects/
+
+**The project photographs are not in this repository and not on the web host.**
+They live in the client's ImageKit library under `arco_outdoors`, and ImageKit
+resizes and compresses each one per request — `tr:w-800,q-80,f-auto` for the
+grid tile, `tr:w-1600,q-85,f-auto` for the lightbox. That is what lets the page
+carry dozens of photographs without serving dozens of multi-megabyte phone
+JPEGs, and it is why "upload the pictures to the web host" is not the workflow
+here. A raw phone photograph dropped into `assets/images/` would be 3–5 MB and
+would be served at that size to a phone.
+
+To add some:
+
+1. Upload to ImageKit, into the same `arco_outdoors` folder.
+2. `python3 tools/add-project-photos.py IMG_0501.JPEG IMG_0502.JPEG` — bare file
+   names or whole pasted ImageKit URLs both work, and duplicates are skipped.
+3. Re-stamp and verify, then upload `projects/index.html` to the host and purge
+   its cache (§16.6).
+
+The script renumbers `aria-label="Open project photograph N of TOTAL"` across
+every tile, which is the part that is easy to get wrong by hand: the total moves
+whenever the count does, so adding one photograph edits all of them. Load More
+and the counter need no changes — `main.js` reads the tile count from the DOM,
+and `data-step` is how many appear per press.
+
+New tiles get `loading="lazy"`; only the first row should ever carry
+`fetchpriority="high"`.
+
+`tools/check-project-images.py` confirms every ImageKit URL on the page actually
+resolves. Run it from a machine with normal internet access — the sandbox these
+pages are built in blocks `ik.imagekit.io`, so the URLs cannot be exercised here.
 
 ## 12. OPEN ITEMS — unverified content
 
