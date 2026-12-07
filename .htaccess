@@ -1,0 +1,63 @@
+# Arco Outdoors — Apache / LiteSpeed server rules.
+#
+# WHY THIS FILE EXISTS
+#
+# Hostinger's Git deployment copies the WHOLE repository into the web root.
+# There is no way to tell it "deploy only these folders". So the moment the
+# repository is connected, everything beside the site itself — the project
+# documentation, the Python guards in tools/, and the .git directory with the
+# full history — becomes fetchable at https://www.arcooutdoors.com/.
+#
+# robots.txt cannot help here. It carries a deliberate blanket "Allow: /" with
+# no Disallow rules (see the comment at the top of it), because blocking
+# /assets/ would stop search engines rendering the pages as visitors see them.
+# And robots.txt is a request to well-behaved crawlers, not access control: it
+# would not stop anyone simply opening the URL.
+#
+# So the exclusion belongs here, at the server, where it is enforced.
+#
+# GitHub Pages ignores this file entirely, so the /arcooutdoors/ preview build
+# is unaffected (§8.6 portable paths).
+
+
+# ---------------------------------------------------------------------------
+# 1. Keep repository plumbing out of the public site
+# ---------------------------------------------------------------------------
+#
+# Primary mechanism: mod_rewrite, which can refuse a whole directory, not just
+# a file. [F] returns 403 Forbidden and [L] stops further rules.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Version control and the build/verify scripts, whole trees at a time.
+  RewriteRule ^(?:\.git|\.github|tools)(?:/|$) - [F,L]
+
+  # Documentation and scripts that sit in the repository root.
+  RewriteRule \.(?:md|py|sh)$ - [F,L]
+</IfModule>
+
+# Belt and braces, in case mod_rewrite is ever unavailable. This catches files
+# but not directories, which is why the rewrite rules above come first.
+<FilesMatch "(?i)\.(?:md|py|sh|gitignore|gitattributes)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+
+# ---------------------------------------------------------------------------
+# 2. Serve the site's own 404 page
+# ---------------------------------------------------------------------------
+#
+# 404.html has been in the repository since pass 1 and has never actually been
+# reachable: without this line the host answers an unknown URL with its own
+# generic error page, and the branded one is only ever seen by someone who
+# types /404.html by hand. The page carries its own "noindex, follow" meta tag,
+# so it stays out of the index even though robots.txt does not block it.
+
+ErrorDocument 404 /404.html

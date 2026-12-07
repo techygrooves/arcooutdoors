@@ -26,7 +26,7 @@ BASE = "https://ik.imagekit.io/pkdkzdayg"
 FOLDER = "arco_outdoors"
 ALT = "Completed outdoor project by Arco Outdoors"
 
-TILE = '''        <figure class="pgallery__item">
+TILE = '''        <figure class="pgallery__item"{hidden}>
           <a class="pgallery__link" href="{base}/tr:w-1600,q-85,f-auto/{folder}/{name}" data-lightbox
              aria-label="Open project photograph {n} of {total} at full size">
             <img src="{base}/tr:w-800,q-80,f-auto/{folder}/{name}" alt="{alt}" loading="lazy" decoding="async">
@@ -37,6 +37,20 @@ TILE = '''        <figure class="pgallery__item">
 
 def existing(html):
     return re.findall(r'tr:w-800[^/]*/%s/([^"?]+)' % re.escape(FOLDER), html)
+
+
+def uses_load_more(html):
+    """True when the gallery already holds tiles back behind Load More.
+
+    The page ships the first screenful visible and the rest carrying `hidden`;
+    main.js reads that attribute rather than recomputing it, so whatever the
+    markup says is what a visitor gets on first paint. An appended tile with no
+    `hidden` is therefore live immediately, and appending a batch of them
+    silently multiplies the first-paint count - 18 photographs became 40 the
+    first time this script was used in anger. Match what the page is doing.
+    """
+    return any('hidden' in a
+               for a in re.findall(r'<figure class="pgallery__item"([^>]*)>', html))
 
 
 def main():
@@ -82,8 +96,10 @@ def main():
 
     close = html.rindex("</figure>") + len("</figure>\n")
     total = len(have) + len(wanted)
+    hidden = " hidden" if uses_load_more(html) else ""
     added = "".join(
-        TILE.format(base=BASE, folder=FOLDER, name=n, n=len(have) + i, total=total, alt=ALT)
+        TILE.format(base=BASE, folder=FOLDER, name=n, n=len(have) + i, total=total,
+                    alt=ALT, hidden=hidden)
         for i, n in enumerate(wanted, 1))
     html = html[:close] + added + html[close:]
 
@@ -96,7 +112,13 @@ def main():
     PAGE.write_text(html, encoding="utf-8")
     for n in wanted:
         print("  added: %s" % n)
+    shown = sum(1 for a in re.findall(r'<figure class="pgallery__item"([^>]*)>', html)
+                if "hidden" not in a)
     print("\n%d photograph(s) on /projects/ now." % total)
+    print("%d visible on first paint, %d behind Load More."
+          % (shown, total - shown))
+    if hidden:
+        print("New tiles were added hidden, matching the rest of the gallery.")
     print("Next: python3 tools/stamp-assets.py && python3 tools/check-links.py")
     return 0
 
