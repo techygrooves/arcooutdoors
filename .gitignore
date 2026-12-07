@@ -1,0 +1,7 @@
+# Python leaves these beside any script it imports; they are build droppings,
+# not part of the site, and .htaccess denies /tools/ in any case.
+__pycache__/
+*.pyc
+
+# Local scratch
+.DS_Store
