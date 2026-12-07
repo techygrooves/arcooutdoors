@@ -1140,6 +1140,15 @@ and `data-step` is how many appear per press.
 New tiles get `loading="lazy"`; only the first row should ever carry
 `fetchpriority="high"`.
 
+**Appended tiles must inherit `hidden`.** The gallery ships the first 18
+photographs visible and the rest carrying the `hidden` attribute; `main.js`
+*reads* that attribute rather than recomputing it from `data-step`, so whatever
+the markup says is exactly what a visitor gets on first paint. The first batch
+appended by script had no `hidden` and first paint silently went from 18
+photographs to 40. `add-project-photos.py` now checks whether the gallery is
+already holding tiles back and matches it, and prints the first-paint count on
+every run so the drift is visible rather than silent.
+
 **Only still images go in the gallery.** An iPhone set to Live Photos stores
 each shot as a still *plus* a 2–3 second `.MOV`, and both halves upload to
 ImageKit, so a library that looks like 36 items may hold only ~18 photographs.
