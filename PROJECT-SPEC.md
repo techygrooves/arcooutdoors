@@ -4,7 +4,7 @@
 repository. Read it before writing any code. Update it whenever a decision,
 route, token, or verified fact changes.**
 
-Last updated: 2026-10-28 (pass 22 — asset cache-busting, after a stale-CSS bug on the live host)
+Last updated: 2026-12-07 (pass 23 — 22 new project photographs; Live-Photo caveat in §11.3)
 
 ---
 
@@ -1139,6 +1139,22 @@ and `data-step` is how many appear per press.
 
 New tiles get `loading="lazy"`; only the first row should ever carry
 `fetchpriority="high"`.
+
+**Only still images go in the gallery.** An iPhone set to Live Photos stores
+each shot as a still *plus* a 2–3 second `.MOV`, and both halves upload to
+ImageKit, so a library that looks like 36 items may hold only ~18 photographs.
+A `.MOV` in an `<img>` tag is a broken image, not a video player — the script
+takes whatever name it is given, so screen the list before running it. Give the
+`.JPEG` (or `.jpg`/`.png`) half only, and ignore any `.MOV` of the same base
+name. Extensions are case-sensitive in the ImageKit path: `IMG_2194.JPEG` and
+`IMG_2194.jpeg` are different URLs, and ImageKit's media library shows the
+*format* ("JPG") in the metadata line, not the extension — read the extension
+off the file name itself.
+
+Also do not transcribe a long UUID file name by eye. ImageKit truncates them in
+the grid; use its copy-URL control, or open the file and copy the name. A
+mistyped character is a tile that 404s silently on the live site, and
+`check-links.py` cannot see it because the URL is not a local path.
 
 `tools/check-project-images.py` confirms every ImageKit URL on the page actually
 resolves. Run it from a machine with normal internet access — the sandbox these
