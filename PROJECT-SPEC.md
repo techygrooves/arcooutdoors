@@ -4,7 +4,7 @@
 repository. Read it before writing any code. Update it whenever a decision,
 route, token, or verified fact changes.**
 
-Last updated: 2026-12-07 (pass 23 — 22 new project photographs; .htaccess and §19 deployment)
+Last updated: 2026-12-11 (pass 24 — newest photographs lead the gallery)
 
 ---
 
@@ -1139,6 +1139,24 @@ and `data-step` is how many appear per press.
 
 New tiles get `loading="lazy"`; only the first row should ever carry
 `fetchpriority="high"`.
+
+**New photographs go at the FRONT of the gallery.** The gallery shows the
+first 18 and holds the rest behind Load More at 15 per press, so a batch
+appended to the end of 45 existing tiles lands at positions 46-67 - four
+presses down. That is exactly what happened: 22 new photographs were appended,
+deployed, and the client pressed Load More twice, counted 48 photographs and
+reported, correctly, that they were all the old ones. The newest work is also
+simply what a visitor expects to meet first in a recent-work gallery.
+`add-project-photos.py` now prepends, and sets `hidden`, `fetchpriority` and
+`loading` from each tile's position on every run rather than trusting what is
+already in the markup:
+
+| position | treatment |
+|---|---|
+| 1-3 | `fetchpriority="high"` - the first masonry row, the LCP candidates |
+| 4-6 | neither - above the fold, loaded eagerly |
+| 7+ | `loading="lazy"` |
+| past the first-paint count | `hidden` |
 
 **Appended tiles must inherit `hidden`.** The gallery ships the first 18
 photographs visible and the rest carrying the `hidden` attribute; `main.js`
