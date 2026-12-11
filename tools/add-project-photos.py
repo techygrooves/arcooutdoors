@@ -12,11 +12,29 @@ for the grid tile, `tr:w-1600,q-85` for the lightbox. That is why the page can
 show dozens of photographs without serving dozens of multi-megabyte phone JPEGs.
 
 So the workflow is: upload to ImageKit first, then run this with the file names
-it gives you. It appends a tile per photograph and renumbers the aria-labels on
-every tile, which is the part that is easy to get wrong by hand -- each one
-reads "Open project photograph N of TOTAL" and the total moves when the count
-does. Load More and the counter need no changes: main.js reads the tile count
-from the DOM.
+it gives you.
+
+NEW PHOTOGRAPHS GO AT THE FRONT. This is the whole point and it was learned the
+hard way. The gallery shows the first 18 photographs and holds the rest behind
+Load More, 15 per press. A batch appended to the end of 45 existing tiles lands
+at positions 46-67, which is four presses down: the client uploaded 22 new
+photographs, deployed, pressed Load More twice, counted 48 photographs and
+reported - correctly - that they were all the old ones. Newest first is also
+simply what a visitor expects of a recent-work gallery.
+
+Every tile's position therefore decides three attributes, and this script sets
+all of them from scratch on every run rather than trusting what is there:
+
+  position 1-3   fetchpriority="high"   the first masonry row, the LCP candidates
+  position 4-6   neither                still above the fold, loaded eagerly
+  position 7+    loading="lazy"         never fetched unless scrolled to
+  beyond the
+  first-paint
+  count          hidden                 revealed by Load More
+
+`main.js` READS `hidden` rather than recomputing it from `data-step`, so the
+markup alone decides what a visitor gets on first paint. It also reads the tile
+count from the DOM, so Load More and the "Showing N of M" counter need no edits.
 """
 import pathlib, re, sys
 
@@ -26,31 +44,49 @@ BASE = "https://ik.imagekit.io/pkdkzdayg"
 FOLDER = "arco_outdoors"
 ALT = "Completed outdoor project by Arco Outdoors"
 
-TILE = '''        <figure class="pgallery__item"{hidden}>
+HIGH_PRIORITY = 3      # first masonry row
+EAGER = 6              # above the fold, but not an LCP candidate
+
+TILE = '''        <figure class="pgallery__item">
           <a class="pgallery__link" href="{base}/tr:w-1600,q-85,f-auto/{folder}/{name}" data-lightbox
              aria-label="Open project photograph {n} of {total} at full size">
-            <img src="{base}/tr:w-800,q-80,f-auto/{folder}/{name}" alt="{alt}" loading="lazy" decoding="async">
+            <img src="{base}/tr:w-800,q-80,f-auto/{folder}/{name}" alt="{alt}" decoding="async">
           </a>
         </figure>
 '''
+
+TILE_RE = re.compile(r'[ \t]*<figure class="pgallery__item"[^>]*>.*?</figure>\n', re.S)
 
 
 def existing(html):
     return re.findall(r'tr:w-800[^/]*/%s/([^"?]+)' % re.escape(FOLDER), html)
 
 
-def uses_load_more(html):
-    """True when the gallery already holds tiles back behind Load More.
+def first_paint_count(tiles):
+    """How many tiles the page currently shows before Load More is pressed.
 
-    The page ships the first screenful visible and the rest carrying `hidden`;
-    main.js reads that attribute rather than recomputing it, so whatever the
-    markup says is what a visitor gets on first paint. An appended tile with no
-    `hidden` is therefore live immediately, and appending a batch of them
-    silently multiplies the first-paint count - 18 photographs became 40 the
-    first time this script was used in anger. Match what the page is doing.
+    Returns None when the gallery holds nothing back, so a small gallery that
+    shows everything keeps showing everything.
     """
-    return any('hidden' in a
-               for a in re.findall(r'<figure class="pgallery__item"([^>]*)>', html))
+    visible = [t for t in tiles if 'hidden' not in t.split('>', 1)[0]]
+    return None if len(visible) == len(tiles) else len(visible)
+
+
+def normalise(tile, pos, first_paint):
+    """Set hidden / fetchpriority / loading from the tile's position alone."""
+    head, rest = tile.split('>', 1)
+    head = re.sub(r'\s*hidden', '', head)
+    if first_paint is not None and pos > first_paint:
+        head += ' hidden'
+    tile = head + '>' + rest
+
+    tile = re.sub(r'\s*fetchpriority="high"', '', tile)
+    tile = re.sub(r'\s*loading="lazy"', '', tile)
+    if pos <= HIGH_PRIORITY:
+        tile = tile.replace(' decoding=', ' fetchpriority="high" decoding=', 1)
+    elif pos > EAGER:
+        tile = tile.replace(' decoding=', ' loading="lazy" decoding=', 1)
+    return tile
 
 
 def main():
@@ -94,14 +130,23 @@ def main():
         print("Nothing new to add.")
         return 0
 
-    close = html.rindex("</figure>") + len("</figure>\n")
-    total = len(have) + len(wanted)
-    hidden = " hidden" if uses_load_more(html) else ""
-    added = "".join(
-        TILE.format(base=BASE, folder=FOLDER, name=n, n=len(have) + i, total=total,
-                    alt=ALT, hidden=hidden)
-        for i, n in enumerate(wanted, 1))
-    html = html[:close] + added + html[close:]
+    tiles = TILE_RE.findall(html)
+    if not tiles:
+        print("Could not find the gallery tiles in %s" % PAGE)
+        return 1
+    total = len(tiles) + len(wanted)
+    first_paint = first_paint_count(tiles)
+
+    fresh = [TILE.format(base=BASE, folder=FOLDER, name=n, n=i, total=total, alt=ALT)
+             for i, n in enumerate(wanted, 1)]
+
+    # newest first, then everything that was already there, in its own order
+    order = [normalise(t, i, first_paint)
+             for i, t in enumerate(fresh + tiles, 1)]
+
+    start = html.index(tiles[0])
+    end = html.index(tiles[-1]) + len(tiles[-1])
+    html = html[:start] + "".join(order) + html[end:]
 
     # every tile carries the running total, so they all move when the count does
     seq = iter(range(1, total + 1))
@@ -110,15 +155,12 @@ def main():
                             % (next(seq), total), html)
 
     PAGE.write_text(html, encoding="utf-8")
-    for n in wanted:
-        print("  added: %s" % n)
-    shown = sum(1 for a in re.findall(r'<figure class="pgallery__item"([^>]*)>', html)
-                if "hidden" not in a)
+    for i, n in enumerate(wanted, 1):
+        print("  added at position %d: %s" % (i, n))
+    shown = total if first_paint is None else first_paint
     print("\n%d photograph(s) on /projects/ now." % total)
-    print("%d visible on first paint, %d behind Load More."
-          % (shown, total - shown))
-    if hidden:
-        print("New tiles were added hidden, matching the rest of the gallery.")
+    print("%d visible on first paint, %d behind Load More." % (shown, total - shown))
+    print("The new photographs lead the gallery, so they are what a visitor sees.")
     print("Next: python3 tools/stamp-assets.py && python3 tools/check-links.py")
     return 0
 
